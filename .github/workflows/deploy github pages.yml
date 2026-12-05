@@ -1,0 +1,69 @@
+name: Deploy to GitHub Pages
+on:
+  push:
+    branches:
+      - v5
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: "github-pages"
+  cancel-in-progress: true
+
+# Run every `run:` step with POSIX sh (sh -e {0}) instead of the bash default.
+defaults:
+  run:
+    shell: sh
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # Fetch all history for git info
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - name: Setup Pages
+        uses: actions/configure-pages@v6
+      - name: Set CACHE_CLEAR variable
+        run: printf 'CACHE_CLEAR=%s\n' "$(date +%s)" >> "$GITHUB_ENV"
+
+      - name: Cache dependencies
+        uses: actions/cache@v6
+        with:
+          path: ~/.npm
+          key: ${{ runner.os }}-node-${{ hashFiles('**/package-lock.json') }}
+          restore-keys: |
+            ${{ runner.os }}-node-
+      - name: Cache Quartz plugins
+        uses: actions/cache@v6
+        with:
+          path: .quartz/plugins
+          key: ${{ runner.os }}-plugins-${{ hashFiles('quartz.lock.json') }}
+      - name: Install Dependencies
+        run: npm ci
+      - name: Install Quartz plugins
+        run: npx quartz plugin install
+      - name: Build Quartz
+        env:
+          CACHE_CLEAR: ${{ env.CACHE_CLEAR }}
+        run: npx quartz build
+      - name: Upload artifact
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: public
+
+  deploy:
+    needs: build
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5
